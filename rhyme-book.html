@@ -150,7 +150,7 @@ textarea { min-height: 220px; resize: vertical; line-height: 1.5; }
       <button class="ghost" id="micBtn" hidden>🎤 Dictate</button>
       <button class="ghost" id="clearText">Clear text</button>
     </div>
-    <p class="hint" id="addHint">Claude reads your labels (twin, near, bend, consonant · hard, sharp · one, two, three · bold) and commands (delete that one, all of the following are…, syllable headers). The first time, Claude asks whether this page may use it.</p>
+    <p class="hint" id="addHint">Claude reads your labels (twin, near, bend, consonant · hard, sharp · one, two, three · bold) and commands (delete that one, "word delete", all of the following are…, "all bend" after a run, syllable headers). No label = Twin, no star. The first time, Claude asks whether this page may use it.</p>
   </div>
   <div id="preview" class="preview"></div>
 </section>
@@ -320,17 +320,25 @@ TARGET WORDS
 ENTRIES
 - Every rhyme word or phrase dictated for the current target. A phrase of two or more words ("credit card", "at all") is ONE entry: never split it.
 - Commentary that explains which word is meant ("bass like the instrument", "raise like a salary raise") is not an entry: use it to choose the spelling, then drop it.
-- Same spelling dictated twice with the same labels: list it once. Homophones with different spellings (raise / raze) are different entries only when the songwriter clearly meant both.
+- A word said twice in a row ("burial, burial near") is ONE entry.
+- The same word dictated twice for the same target: list it once. If the two times carry different labels, the LATER one wins (the songwriter is correcting themself).
+- Homophones with different spellings (raise / raze) are different entries only when the songwriter clearly meant both.
+- "like ..." right after a word ("we shall, like we shall", "surreal, like serial") is a spelling or sound hint, not a separate word.
+- Anything in square brackets ("[phone vibrates]") is a note from the transcription: ignore it.
 - Fix obvious misspellings and mishearings when the intended word is clear: it should rhyme with the target and fit the syllable header. If you are not confident, do not guess and do not drop it: put it in "check".
 
 LABELS (right after an entry, any order, zero to four of them)
 - Category: "twin" or "identical" = twin; "near" or "slant" = near; "bend" = bend; "consonant" or "consonance" = consonant.
+- Voice-to-text often writes these labels wrong. In the label position read "band", "banned", "bent", "bend it" as bend; "win", "when", "twins" as twin; "neer", "here", "kneel" as near.
+- "X is twin", "X is near", "X is bend" = that label for X.
 - Hard or sharp: "hard", "round" or "soft" = hard; "sharp" = sharp.
-- Star: "one", "won", "first" = 1; "two", "to", "too", "second" = 2; "three", "tree", "third" = 3. (Voice-to-text often writes numbers as these words; in the label position read them as stars.)
+- Star (only when said): "one", "won", "first" = 1; "two", "to", "too", "second" = 2; "three", "tree", "third" = 3. (Voice-to-text often writes numbers as these words; in the label position read them as stars.)
 - "bold" or "favorite" = favorite.
+- A label at the end of a comma-separated list belongs to the LAST word only ("classical, digital, historical bend": only historical is bend), unless it is said as "all": see RUNS below.
 - A label word is a label only when it directly follows a rhyme word. If you cannot tell whether a word is a label or a rhyme, put it in "check". Contradicting labels ("near twin"): put the entry in "check" and leave it out of entries.
 
 COMMANDS (never entries; judge by meaning, not exact wording)
+- "X delete", "X, delete" (a word followed by "delete"): remove X.
 - "delete that one", "scratch that", "forget about this one", "remove that", "never mind that one", "that belongs in a different list": remove the entry dictated just before. After commentary or a question ("ache? no, forget about this one") it is the rhyme word before the commentary.
 - "delete the last three" (any number): remove that many of the most recent entries.
 - "delete the two syllable list" or similar: remove every entry dictated under that syllable header.
@@ -338,13 +346,14 @@ COMMANDS (never entries; judge by meaning, not exact wording)
 - If it is unclear WHICH entries a delete targets, delete nothing and add a "check" note.
 - Syllable headers ("one syllable", "two syllables", "2 syllables") set the syllable count for every following entry until the next header. A header said twice is one header.
 - Scope commands ("all of the following are near", "... are sharp", "... are two") apply to every following entry until a new scope in the SAME dimension replaces it. Scopes in different dimensions stack. Syllable headers and scopes are independent. "back to defaults" or "reset" clears all scopes.
+- RUNS: "all bend", "all near", "all twin", "all of them bend", "all these are bend" said AFTER a list of words gives that label to every word in the run: all words since the last label, the last "all ..." command, syllable header, scope command or target word. Words in the run that already got their own label keep it.
 - Session defaults at the very beginning ("session default: sharp", "everything here is near") replace the built-in defaults for the whole transcript.
 - A label said directly after a word beats any scope or default, for that word only.
 - A phrase that might be a command but is unclear ("half the rest"): do not act on it; add a "check" note.
 
 DEFAULTS (when no label, scope or session default applies)
 - category: twin
-- star: 1
+- star: none (null). The songwriter adds stars later; give a star ONLY when one is said.
 - hard_sharp: null (the app works it out from the sounds; give "hard" or "sharp" only when said, by a label, a scope or a session default)
 - favorite: false
 
@@ -353,9 +362,9 @@ SYLLABLES
 - If the header and the pronunciation disagree, keep the header and add a "check" note like "word: dictated as 2, sounds like 3".
 
 OUTPUT: only this JSON object, all text lowercase, entries in dictation order:
-{"entries":[{"target":"face","word":"place","category":"twin","star":1,"hard_sharp":null,"favorite":false,"syllables":1}],
+{"entries":[{"target":"face","word":"place","category":"twin","star":null,"hard_sharp":null,"favorite":false,"syllables":1}],
  "check":[{"heard":"bone-us","note":"unclear word, possibly bonus"}]}
-category is one of twin, near, bend, consonant. star is 1, 2 or 3. hard_sharp is "hard", "sharp" or null. "check" may be empty.`;
+category is one of twin, near, bend, consonant. star is 1, 2, 3 or null. hard_sharp is "hard", "sharp" or null. "check" may be empty.`;
 
 // ---------------------------------------------------------------------------
 const S = DATA.settings;
@@ -654,7 +663,7 @@ function cleanResult(r) {
     entries.push({
       target, word,
       cat: ["twin", "near", "bend", "consonant"].includes(x.category) ? x.category : "twin",
-      star: [1, 2, 3].includes(+x.star) ? +x.star : 1,
+      star: [1, 2, 3].includes(+x.star) ? +x.star : 0,
       hs: x.hard_sharp === "hard" || x.hard_sharp === "sharp" ? x.hard_sharp : null,
       fav: !!x.favorite,
       syl: Number.isInteger(+x.syllables) && +x.syllables > 0 ? +x.syllables : null,

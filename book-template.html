@@ -1,0 +1,750 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rhyme Book</title>
+<!--
+  RHYME BOOK PAGE TEMPLATE
+  Your own rhyme dictionary: only words you dictate. You paste (or dictate) a
+  transcript, Claude sorts it with your spoken labels, you check, you save.
+  build.py copies this into rhyme-book.html and rhyme-book-claude.html, adds
+  the sound dictionary (used only to work out syllables and Hard/Sharp for
+  your words) and the same rules code as Rhyme Lab.
+  The instructions Claude follows are in AI_INSTRUCTIONS below, in plain English.
+-->
+<style>
+/* Layout: one column, phone first. Book tab = your targets and their rhymes in your old
+   dictionary format; Add tab = transcript in, AI-sorted preview out. Dark studio look. */
+:root {
+  color-scheme: dark;
+  --bg: #15161c;
+  --panel: #1d1f28;
+  --raise: #272a36;
+  --line: #343848;
+  --fg: #ecebf2;
+  --muted: #9a9cb0;
+  --faint: #6d7086;
+  --accent: #8ea6ff;
+  --ok: #7ddc9a;
+  --twin: #7fb2ff;
+  --near: #5fd3c2;
+  --bend: #c39bff;
+  --cons: #ff8fb8;
+  --warn: #ffb35c;
+  --display: "Bahnschrift", "Segoe UI Semibold", "Segoe UI", Roboto, system-ui, sans-serif;
+  --body: "Atkinson Hyperlegible", "Segoe UI", Roboto, system-ui, sans-serif;
+  --mono: Consolas, "Cascadia Mono", "Roboto Mono", ui-monospace, monospace;
+}
+* { box-sizing: border-box; }
+html, body { background: var(--bg); }
+body {
+  margin: 0; color: var(--fg); font-family: var(--body); font-size: 17px; line-height: 1.45;
+  padding: 14px max(16px, env(safe-area-inset-right, 0px)) 120px max(16px, env(safe-area-inset-left, 0px));
+  max-width: 980px; margin-inline: auto;
+}
+button { font: inherit; color: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+[hidden] { display: none !important; }
+
+.top { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding-bottom: 12px; border-bottom: 1px solid var(--line); margin-bottom: 14px; }
+.brand { font-family: var(--display); font-weight: 700; font-size: 1.5rem; }
+.tabs { display: flex; background: var(--raise); border-radius: 10px; padding: 3px; gap: 2px; }
+.tabs button { background: transparent; border: 0; border-radius: 8px; padding: 7px 16px; color: var(--muted); }
+.tabs button[aria-pressed="true"] { background: var(--accent); color: #121320; font-weight: 700; }
+.status { font-size: .82rem; color: var(--faint); margin-left: auto; }
+.status.ok { color: var(--ok); }
+.status.bad { color: var(--warn); }
+.banner { background: #3a2a14; color: var(--warn); border: 1px solid var(--warn); border-radius: 10px; padding: 8px 14px; margin-bottom: 14px; }
+.box { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
+.label { font-size: .72rem; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); margin-bottom: 6px; }
+.ghost { background: transparent; border: 1px solid var(--line); border-radius: 8px; padding: 7px 12px; color: var(--muted); font-size: .92rem; }
+.ghost:hover { color: var(--fg); border-color: var(--muted); }
+.primary { background: var(--accent); color: #121320; border: 0; border-radius: 10px; padding: 11px 20px; font-weight: 700; font-size: 1rem; }
+.primary:disabled { opacity: .5; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+input[type="text"], input[type="search"], textarea {
+  background: var(--raise); border: 1px solid var(--line); color: var(--fg); border-radius: 8px; padding: 10px 12px; font: inherit; width: 100%;
+}
+textarea { min-height: 220px; resize: vertical; line-height: 1.5; }
+.hint { color: var(--faint); font-size: .85rem; margin: 6px 0 0; }
+
+/* Book */
+.targets { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.target-chip { background: var(--raise); border: 1px solid var(--line); border-radius: 99px; padding: 6px 14px; font-size: 1.02rem; }
+.target-chip .n { color: var(--faint); font-size: .8rem; margin-left: 4px; }
+.letter { width: 100%; font-family: var(--display); color: var(--muted); margin: 10px 0 2px; font-size: .95rem; }
+.head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; margin: 6px 0 4px; }
+.head h1 { font-family: var(--display); font-size: 2.4rem; margin: 0; }
+.head .mono { color: var(--muted); font-family: var(--mono); }
+.cat { border-top: 1px solid var(--line); padding: 10px 0 4px; }
+.cat h2 { font-family: var(--display); font-size: 1.15rem; margin: 0 0 6px; display: flex; gap: 10px; align-items: center; }
+.cat h2 .dot { width: 10px; height: 10px; border-radius: 50%; }
+.cat h2 .count { font-family: var(--body); font-weight: 400; font-size: .85rem; color: var(--muted); }
+.line { display: grid; grid-template-columns: 74px minmax(0, 1fr); gap: 8px; align-items: start; margin-bottom: 6px; }
+.side { font-size: .75rem; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); padding-top: 9px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { display: inline-flex; align-items: center; gap: 5px; background: var(--raise); border: 2px solid transparent; border-radius: 9px; padding: 6px 11px; font-size: 1.12rem; user-select: none; -webkit-user-select: none; }
+.chip.fav { font-weight: 700; border-color: var(--warn); }
+.chip.back { border-style: dashed; border-color: var(--line); }
+.chip .star { font-size: .95rem; }
+.empty { color: var(--faint); padding: 14px 0; }
+
+/* Add */
+.preview .tgt { font-family: var(--display); font-size: 1.4rem; margin: 14px 0 4px; }
+.check { background: #2e2612; border: 1px solid var(--warn); border-radius: 10px; padding: 10px 14px; margin-top: 12px; }
+.check li { margin: 3px 0; }
+.thinking { color: var(--muted); }
+
+/* Editor sheet */
+.sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; background: var(--panel); border-top: 1px solid var(--accent);
+         padding: 12px max(14px, env(safe-area-inset-right, 0px)) calc(14px + env(safe-area-inset-bottom, 0px)) max(14px, env(safe-area-inset-left, 0px));
+         box-shadow: 0 -10px 30px rgba(0,0,0,.45); max-height: 70vh; overflow-y: auto; }
+.sheet-inner { max-width: 980px; margin: 0 auto; display: flex; flex-direction: column; gap: 10px; }
+.sheet-title { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.sheet-title b { font-family: var(--display); font-size: 1.5rem; }
+.sheet-title span { color: var(--muted); }
+.btns { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.act { background: var(--raise); border: 1px solid var(--line); border-radius: 9px; padding: 9px 6px; min-height: 42px; font-size: .95rem; }
+.act[aria-pressed="true"] { border-color: currentColor; background: #2f3858; }
+.toast { position: fixed; left: 50%; top: calc(14px + env(safe-area-inset-top, 0px)); transform: translateX(-50%); background: var(--fg); color: var(--bg); padding: 10px 18px; border-radius: 10px; font-weight: 700; z-index: 40; max-width: calc(100% - 32px); }
+.menu { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+</style>
+</head>
+<body>
+
+<div class="top">
+  <div class="brand">Rhyme Book</div>
+  <div class="tabs" role="group" aria-label="Section">
+    <button data-tab="book" aria-pressed="true">Book</button>
+    <button data-tab="add" aria-pressed="false">Add transcript</button>
+  </div>
+  <span class="status" id="status"></span>
+</div>
+<div class="banner" id="banner" hidden></div>
+
+<!-- BOOK -->
+<section id="bookTab">
+  <input type="search" id="find" placeholder="Find a word in your book" autocomplete="off" autocapitalize="none" spellcheck="false">
+  <div id="bookView"></div>
+  <div class="menu">
+    <button class="ghost" id="exportAi">Export for AI</button>
+    <button class="ghost" id="copyAi">Copy for AI</button>
+    <button class="ghost" id="exportBackup">Export backup</button>
+    <button class="ghost" id="importBackup">Import backup</button>
+    <button class="ghost" id="undoBtn">Undo</button>
+    <input type="file" id="importFile" accept=".json,application/json" hidden>
+  </div>
+</section>
+
+<!-- ADD -->
+<section id="addTab" hidden>
+  <div class="box">
+    <div class="label">Target word (if the transcript doesn't name one)</div>
+    <input type="text" id="defaultTarget" placeholder="for example: face" autocomplete="off" autocapitalize="none" spellcheck="false">
+    <div class="label" style="margin-top:12px">Transcript</div>
+    <textarea id="transcript" placeholder="Paste or dictate, for example:&#10;target word: face. one syllable. ace. base. place. race, two. ache, no, forget about this one. all of the following are near. rails. trains. two syllables. all of the following are twin. embrace. erase, two."></textarea>
+    <div class="row" style="margin-top:10px">
+      <button class="primary" id="sortBtn">Sort with AI</button>
+      <button class="ghost" id="stopBtn" hidden>Stop</button>
+      <button class="ghost" id="micBtn" hidden>🎤 Dictate</button>
+      <button class="ghost" id="clearText">Clear text</button>
+    </div>
+    <p class="hint" id="addHint">Claude reads your labels (twin, near, bend, consonant · hard, sharp · one, two, three · bold) and commands (delete that one, all of the following are…, syllable headers). The first time, Claude asks whether this page may use it.</p>
+  </div>
+  <div id="preview" class="preview"></div>
+</section>
+
+<div class="sheet" id="sheet" hidden></div>
+<div class="toast" id="toast" hidden></div>
+
+<script>
+const DATA = __RHYME_LAB_DATA__;
+
+/*__RULES_BLOCK__*/
+
+// ---------------------------------------------------------------------------
+// WHAT CLAUDE IS TOLD when you tap "Sort with AI". Plain English, ask to change it.
+// ---------------------------------------------------------------------------
+const AI_INSTRUCTIONS = `You are a songwriter's rhyme dictionary organizer. Below is a transcript the songwriter dictated with the default voice-to-text on their phone while going through rhyming dictionaries. Expect misspellings, mishearings, repeated words, words glued together or split, random capitals and stray punctuation. Follow the songwriter's commands and labels exactly and return ONLY the JSON described at the end. Never reclassify a word against what the songwriter said.
+
+TARGET WORDS
+- "target word: X", "these are rhymes for X", "rhymes for X", "now X", "next word X" set the target for everything that follows, until the next target.
+- If the transcript names no target, use the default target given below.
+- A target word is not an entry unless it is dictated again as a rhyme.
+
+ENTRIES
+- Every rhyme word or phrase dictated for the current target. A phrase of two or more words ("credit card", "at all") is ONE entry: never split it.
+- Commentary that explains which word is meant ("bass like the instrument", "raise like a salary raise") is not an entry: use it to choose the spelling, then drop it.
+- Same spelling dictated twice with the same labels: list it once. Homophones with different spellings (raise / raze) are different entries only when the songwriter clearly meant both.
+- Fix obvious misspellings and mishearings when the intended word is clear: it should rhyme with the target and fit the syllable header. If you are not confident, do not guess and do not drop it: put it in "check".
+
+LABELS (right after an entry, any order, zero to four of them)
+- Category: "twin" or "identical" = twin; "near" or "slant" = near; "bend" = bend; "consonant" or "consonance" = consonant.
+- Hard or sharp: "hard", "round" or "soft" = hard; "sharp" = sharp.
+- Star: "one", "won", "first" = 1; "two", "to", "too", "second" = 2; "three", "tree", "third" = 3. (Voice-to-text often writes numbers as these words; in the label position read them as stars.)
+- "bold" or "favorite" = favorite.
+- A label word is a label only when it directly follows a rhyme word. If you cannot tell whether a word is a label or a rhyme, put it in "check". Contradicting labels ("near twin"): put the entry in "check" and leave it out of entries.
+
+COMMANDS (never entries; judge by meaning, not exact wording)
+- "delete that one", "scratch that", "forget about this one", "remove that", "never mind that one", "that belongs in a different list": remove the entry dictated just before. After commentary or a question ("ache? no, forget about this one") it is the rhyme word before the commentary.
+- "delete the last three" (any number): remove that many of the most recent entries.
+- "delete the two syllable list" or similar: remove every entry dictated under that syllable header.
+- "no, keep that one": restore the entry just removed.
+- If it is unclear WHICH entries a delete targets, delete nothing and add a "check" note.
+- Syllable headers ("one syllable", "two syllables", "2 syllables") set the syllable count for every following entry until the next header. A header said twice is one header.
+- Scope commands ("all of the following are near", "... are sharp", "... are two") apply to every following entry until a new scope in the SAME dimension replaces it. Scopes in different dimensions stack. Syllable headers and scopes are independent. "back to defaults" or "reset" clears all scopes.
+- Session defaults at the very beginning ("session default: sharp", "everything here is near") replace the built-in defaults for the whole transcript.
+- A label said directly after a word beats any scope or default, for that word only.
+- A phrase that might be a command but is unclear ("half the rest"): do not act on it; add a "check" note.
+
+DEFAULTS (when no label, scope or session default applies)
+- category: twin
+- star: 1
+- hard_sharp: null (the app works it out from the sounds; give "hard" or "sharp" only when said, by a label, a scope or a session default)
+- favorite: false
+
+SYLLABLES
+- Use the spoken syllable header when one applies. Otherwise count the whole entry as it is pronounced (not spelled).
+- If the header and the pronunciation disagree, keep the header and add a "check" note like "word: dictated as 2, sounds like 3".
+
+OUTPUT: only this JSON object, all text lowercase, entries in dictation order:
+{"entries":[{"target":"face","word":"place","category":"twin","star":1,"hard_sharp":null,"favorite":false,"syllables":1}],
+ "check":[{"heard":"bone-us","note":"unclear word, possibly bonus"}]}
+category is one of twin, near, bend, consonant. star is 1, 2 or 3. hard_sharp is "hard", "sharp" or null. "check" may be empty.`;
+
+// ---------------------------------------------------------------------------
+const S = DATA.settings;
+const R = makeRules(S);
+const SOUNDS = {};   // spelling -> sounds (first pronunciation)
+for (const [label, word, sounds] of DATA.words) if (!SOUNDS[word]) SOUNDS[word] = sounds;
+const CATS = [
+  { id: "twin", title: "Twin", color: "var(--twin)" },
+  { id: "near", title: "Near", color: "var(--near)" },
+  { id: "bend", title: "Bend", color: "var(--bend)" },
+  { id: "consonant", title: "Consonant", color: "var(--cons)" },
+];
+const catTitle = c => (CATS.find(k => k.id === c) || { title: c }).title;
+const STAR_COLOR = S.starColours;
+const el = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const clone = o => JSON.parse(JSON.stringify(o));
+const today = () => new Date().toISOString().slice(0, 10);
+const norm = s => String(s || "").trim().toLowerCase().replace(/\s+/g, " ");
+
+// Sounds of a word or phrase, from the dictionary (null if any word is unknown)
+function soundsOf(text) {
+  const parts = norm(text).split(" ").map(t => SOUNDS[t]);
+  return parts.every(Boolean) ? parts.join(" ") : null;
+}
+function autoSharp(text) {
+  const s = soundsOf(text);
+  if (s) return R.isSharp(R.parse(s));
+  return /s|z|x|j|ch|sh|c[eiy]|g[eiy]/.test(norm(text));
+}
+function autoSyllables(text) {
+  const s = soundsOf(text);
+  if (s) return R.parse(s).syl;
+  return norm(text).split(" ").reduce((n, w) => n + Math.max(1, (w.match(/[aeiouy]+/g) || []).length), 0);
+}
+
+// ---- Your book: entries keyed "target|word" ----
+// entry: { target, word, cat, star, hs ("hard" | "sharp" | null = from sounds), fav, syl (null = from sounds), seq, date }
+const emptyState = () => ({ entries: {}, lastExport: null });
+let state = emptyState();
+let history = [];
+const key = (t, w) => t + "|" + w;
+
+// ---- Saving: Claude storage on the Claude page, this browser otherwise ----
+const LOCAL_KEY = "rhymeBook.v1";
+const BUCKETS = 64;
+const store = { mode: "loading", db: null, dirty: new Set(), inflight: new Set(), timer: null, error: null, waiting: 2, savedAt: {} };
+function bucketOf(k) {
+  let h = 5381;
+  for (const ch of k) h = (((h * 33) >>> 0) ^ ch.codePointAt(0)) >>> 0;
+  return "b" + (h % BUCKETS);
+}
+function commit(before) {
+  if (store.mode === "local") {
+    try { localStorage.setItem(LOCAL_KEY, JSON.stringify(state)); store.error = null; }
+    catch (e) { store.error = "This browser is not saving your book. Use Export backup."; }
+  } else if (store.mode === "claude") {
+    for (const k of new Set([...Object.keys(before.entries), ...Object.keys(state.entries)]))
+      if (JSON.stringify(before.entries[k]) !== JSON.stringify(state.entries[k])) store.dirty.add("entries/" + bucketOf(state.entries[k] ? state.entries[k].target : before.entries[k].target));
+    if (before.lastExport !== state.lastExport) store.dirty.add("meta/info");
+    clearTimeout(store.timer);
+    store.timer = setTimeout(flush, 350);
+  }
+  renderStatus();
+}
+function bodyFor(path) {
+  const [kind, id] = path.split("/");
+  if (kind === "meta") return { format: "rhyme-book", version: 1, lastExport: state.lastExport };
+  const items = {};
+  for (const [k, e] of Object.entries(state.entries)) if (bucketOf(e.target) === id) items[k] = e;
+  return { items };
+}
+function flush() {
+  for (const path of [...store.dirty]) {
+    if (store.inflight.has(path)) continue;
+    store.dirty.delete(path);
+    store.inflight.add(path);
+    store.db.doc(path).set(bodyFor(path)).then(() => {
+      store.inflight.delete(path);
+      store.savedAt[path] = Date.now();
+      if (store.dirty.has(path)) flush();
+      renderStatus();
+    }, err => {
+      store.inflight.delete(path);
+      store.dirty.add(path);
+      const code = err && err.code;
+      if (code === "unavailable" || code === "resource_exhausted") setTimeout(flush, 1500 + Math.random() * 1500);
+      else if (code === "quota_exceeded") store.error = "Claude storage is full. Export a backup now.";
+      else store.error = "Your last changes could not be saved in Claude (" + (code || "error") + "). Export a backup to keep a copy.";
+      renderStatus();
+    });
+  }
+  renderStatus();
+}
+function applyRemote(kind, id, body) {
+  const path = kind + "/" + id;
+  if (store.dirty.has(path) || store.inflight.has(path)) return;
+  if (Date.now() - (store.savedAt[path] || 0) < 20000) return;
+  if (kind === "meta") { if (id === "info" && body) state.lastExport = body.lastExport || null; return; }
+  for (const [k, e] of Object.entries(state.entries)) if (bucketOf(e.target) === id) delete state.entries[k];
+  Object.assign(state.entries, (body && body.items) || {});
+}
+function startLocal() {
+  store.mode = "local";
+  try { const raw = localStorage.getItem(LOCAL_KEY); if (raw) state = Object.assign(emptyState(), JSON.parse(raw)); }
+  catch (e) { store.error = "This browser is not saving your book. Use Export backup."; }
+  render();
+}
+function startClaude(db) {
+  store.mode = "claude";
+  store.db = db;
+  let t = null;
+  for (const kind of ["entries", "meta"]) {
+    let first = true;
+    db.collection(kind).onSnapshot(snap => {
+      snap.docChanges().forEach(ch => applyRemote(kind, ch.doc.id, ch.type === "removed" ? null : ch.doc.data()));
+      if (first) { first = false; store.waiting--; }
+      clearTimeout(t); t = setTimeout(render, 60);
+    }, err => { store.error = "Rhyme Book lost its connection to Claude storage (" + (err && err.code) + "). Reload the page."; renderStatus(); });
+  }
+}
+const isReady = () => store.mode === "local" || (store.mode === "claude" && store.waiting <= 0);
+function renderStatus() {
+  const s = el("status");
+  let text, cls = "";
+  if (!isReady()) text = "Loading your book…";
+  else if (store.mode === "claude") { const busy = store.dirty.size + store.inflight.size > 0; text = busy ? "Saving…" : "Saved in Claude ✓"; cls = busy ? "" : "ok"; }
+  else text = "Saved in this browser";
+  if (store.error) cls = "bad";
+  s.textContent = text; s.className = "status " + cls;
+  el("banner").hidden = !store.error; el("banner").textContent = store.error || "";
+}
+function mutate(fn) {
+  const before = clone(state);
+  fn();
+  history.push(before);
+  if (history.length > 60) history.shift();
+  commit(before);
+  render();
+}
+
+// ---- Book view ----
+let current = null;     // the target word on screen
+let editing = null;     // entry key open in the sheet
+const allEntries = () => Object.values(state.entries);
+function targetsIndex() {
+  // every word that is a target, or appears as a rhyme, can be opened (both directions)
+  const idx = {};
+  for (const e of allEntries()) {
+    idx[e.target] = (idx[e.target] || 0) + 1;
+    idx[e.word] = (idx[e.word] || 0) + 1;
+  }
+  return idx;
+}
+// rhymes for a word: its own entries, plus entries where it was dictated as a rhyme (shown both ways)
+function rhymesFor(w) {
+  const out = new Map();
+  for (const [k, e] of Object.entries(state.entries)) {
+    if (e.target === w) out.set(e.word, { k, e, other: e.word, back: false });
+  }
+  for (const [k, e] of Object.entries(state.entries)) {
+    if (e.word === w && !out.has(e.target)) out.set(e.target, { k, e, other: e.target, back: true });
+  }
+  return [...out.values()];
+}
+const effSharp = (e, text) => (e.hs ? e.hs === "sharp" : autoSharp(text));
+const effSyl = (e, text) => e.syl || autoSyllables(text);
+// For a rhyme shown the other way round, your labels for syllables / Hard-Sharp describe the
+// original word, so the shown word gets its own values from the sounds.
+const rSyl = r => (r.back ? autoSyllables(r.other) : effSyl(r.e, r.other));
+const rSharp = r => (r.back ? autoSharp(r.other) : effSharp(r.e, r.other));
+
+function chipHtml(r) {
+  const st = r.e.star ? `<span class="star" style="color:${STAR_COLOR[r.e.star]}">★</span>` : "";
+  return `<button class="chip${r.e.fav ? " fav" : ""}${r.back ? " back" : ""}" data-k="${esc(r.k)}" title="${r.back ? "you dictated this under " + esc(r.e.target) : ""}">${st}${esc(r.other)}</button>`;
+}
+function renderWord(w) {
+  const rs = rhymesFor(w);
+  const s = soundsOf(w);
+  let html = `<div class="head"><h1>${esc(w)}</h1>${s ? `<span class="mono">${esc(s.replace(/[012]/g, ""))}</span>` : ""}<button class="ghost" id="backToList">All words</button></div>`;
+  if (!rs.length) return html + `<p class="empty">Nothing in your book for "${esc(w)}" yet. Add a transcript with "target word: ${esc(w)}".</p>`;
+  for (const c of CATS) {
+    const items = rs.filter(r => r.e.cat === c.id);
+    if (!items.length) continue;
+    html += `<section class="cat"><h2><span class="dot" style="background:${c.color}"></span>${c.title} <span class="count">${items.length}</span></h2>`;
+    const sylls = [...new Set(items.map(rSyl))].sort((a, b) => a - b);
+    for (const n of sylls) {
+      for (const sharp of [false, true]) {
+        const line = items.filter(r => rSyl(r) === n && rSharp(r) === sharp)
+          .sort((a, b) => ((a.e.star || 9) - (b.e.star || 9)) || ((b.e.fav ? 1 : 0) - (a.e.fav ? 1 : 0)) || (a.e.seq || 0) - (b.e.seq || 0));
+        if (!line.length) continue;
+        html += `<div class="line"><div class="side">${n}s ${sharp ? "sharp" : "hard"}</div><div class="chips">${line.map(chipHtml).join("")}</div></div>`;
+      }
+    }
+    html += `</section>`;
+  }
+  return html;
+}
+function renderList(filter) {
+  const idx = targetsIndex();
+  const words = Object.keys(idx).filter(w => !filter || w.includes(filter)).sort((a, b) => a.localeCompare(b));
+  if (!Object.keys(idx).length) return `<p class="empty">Your book is empty. Tap <b>Add transcript</b>, paste what you dictated, and tap <b>Sort with AI</b>.</p>`;
+  if (!words.length) return `<p class="empty">No word matching "${esc(filter)}".</p>`;
+  const ownTargets = new Set(allEntries().map(e => e.target));
+  let html = `<div class="targets">`, letter = "";
+  for (const w of words) {
+    const L = w[0].toUpperCase();
+    if (L !== letter) { letter = L; html += `<div class="letter">${esc(L)}</div>`; }
+    html += `<button class="target-chip" data-open="${esc(w)}"${ownTargets.has(w) ? "" : ' style="border-style:dashed"'}>${esc(w)}<span class="n">${idx[w]}</span></button>`;
+  }
+  return html + `</div><p class="hint">Solid = words you dictated rhymes for. Dashed = words that appear as rhymes (they show their partners too).</p>`;
+}
+function render() {
+  renderStatus();
+  const f = norm(el("find").value);
+  el("bookView").innerHTML = current ? renderWord(current) : renderList(f);
+  renderSheet();
+}
+
+// ---- Editor sheet: change one entry ----
+function renderSheet() {
+  const sh = el("sheet");
+  const e = editing && state.entries[editing];
+  if (!e) { sh.hidden = true; return; }
+  const other = e.target === current ? e.word : e.target;
+  const sharp = effSharp(e, e.word), syl = effSyl(e, e.word);
+  const pressed = b => (b ? "true" : "false");
+  sh.innerHTML = `<div class="sheet-inner">
+    <div class="sheet-title"><b>${esc(e.word)}</b><span>for ${esc(e.target)} · ${syl} syllable${syl === 1 ? "" : "s"} · ${sharp ? "Sharp" : "Hard"}${e.hs ? "" : " (from sounds)"}</span></div>
+    <div class="btns">${CATS.map(c => `<button class="act" data-set="cat:${c.id}" style="color:${c.color}" aria-pressed="${pressed(e.cat === c.id)}">${c.title}</button>`).join("")}</div>
+    <div class="btns">${[1, 2, 3].map(n => `<button class="act" data-set="star:${n}" style="color:${STAR_COLOR[n]}" aria-pressed="${pressed(e.star === n)}">★ ${n}</button>`).join("")}
+      <button class="act" data-set="fav" aria-pressed="${pressed(e.fav)}">Bold</button></div>
+    <div class="btns">
+      <button class="act" data-set="hs:hard" aria-pressed="${pressed(!sharp)}">Hard</button>
+      <button class="act" data-set="hs:sharp" aria-pressed="${pressed(sharp)}">Sharp</button>
+      <button class="act" data-set="syl:-1">− syllable</button>
+      <button class="act" data-set="syl:+1">+ syllable</button>
+    </div>
+    <div class="row">
+      <button class="ghost" data-set="open">Open "${esc(other)}"</button>
+      <button class="ghost" data-set="delete" style="color:#ff8c8c">Delete</button>
+      <button class="primary" data-set="close" style="margin-left:auto">Done</button>
+    </div></div>`;
+  sh.hidden = false;
+}
+el("sheet").addEventListener("click", ev => {
+  const b = ev.target.closest("[data-set]"); if (!b) return;
+  const [what, val] = b.dataset.set.split(":");
+  const k = editing, e = state.entries[k];
+  if (!e) return;
+  if (what === "close") { editing = null; return renderSheet(); }
+  if (what === "open") { const other = e.target === current ? e.word : e.target; editing = null; current = other; return render(); }
+  if (what === "delete") { editing = null; mutate(() => { delete state.entries[k]; }); return toast(`Deleted "${e.word}". Undo brings it back`); }
+  mutate(() => {
+    const x = { ...state.entries[k], date: today() };
+    if (what === "cat") x.cat = val;
+    if (what === "star") x.star = x.star === +val ? 0 : +val;
+    if (what === "fav") x.fav = !x.fav;
+    if (what === "hs") x.hs = (val === "sharp") === autoSharp(x.word) ? null : val;
+    if (what === "syl") x.syl = Math.max(1, effSyl(x, x.word) + +val);
+    state.entries[k] = x;
+  });
+});
+
+el("bookView").addEventListener("click", ev => {
+  const o = ev.target.closest("[data-open]");
+  if (o) { current = o.dataset.open; window.scrollTo(0, 0); return render(); }
+  if (ev.target.closest("#backToList")) { current = null; editing = null; return render(); }
+  const c = ev.target.closest(".chip[data-k]");
+  if (c) { editing = c.dataset.k; renderSheet(); }
+});
+el("find").addEventListener("input", () => {
+  const f = norm(el("find").value);
+  const idx = targetsIndex();
+  current = idx[f] ? f : null;   // an exact word opens it; otherwise filter the list
+  editing = null;
+  render();
+});
+
+// ---- Add transcript: AI sorting ----
+let sample = null, sortCtl = null, preview = null;   // preview = { entries: [...], check: [...] }
+function setTab(t) {
+  document.querySelectorAll("[data-tab]").forEach(b => b.setAttribute("aria-pressed", b.dataset.tab === t));
+  el("bookTab").hidden = t !== "book";
+  el("addTab").hidden = t !== "add";
+  if (t === "book") render();
+}
+document.querySelectorAll("[data-tab]").forEach(b => b.addEventListener("click", () => setTab(b.dataset.tab)));
+
+function cleanResult(r) {
+  const fallback = norm(el("defaultTarget").value);
+  const entries = [];
+  for (const x of (r && Array.isArray(r.entries) ? r.entries : [])) {
+    const target = norm(x.target) || fallback, word = norm(x.word);
+    if (!target || !word || target === word) continue;
+    entries.push({
+      target, word,
+      cat: ["twin", "near", "bend", "consonant"].includes(x.category) ? x.category : "twin",
+      star: [1, 2, 3].includes(+x.star) ? +x.star : 1,
+      hs: x.hard_sharp === "hard" || x.hard_sharp === "sharp" ? x.hard_sharp : null,
+      fav: !!x.favorite,
+      syl: Number.isInteger(+x.syllables) && +x.syllables > 0 ? +x.syllables : null,
+    });
+  }
+  const check = (r && Array.isArray(r.check) ? r.check : []).map(c => ({ heard: String(c.heard || ""), note: String(c.note || "") }));
+  return { entries, check };
+}
+function renderPreview(msg) {
+  const box = el("preview");
+  if (msg) { box.innerHTML = `<p class="thinking">${esc(msg)}</p>`; return; }
+  if (!preview) { box.innerHTML = ""; return; }
+  const { entries, check } = preview;
+  let html = `<div class="box" style="margin-top:14px"><div class="label">Sorted by Claude · check, tap a word to change it</div>`;
+  if (!entries.length) html += `<p class="empty">No entries found.</p>`;
+  const targets = [...new Set(entries.map(e => e.target))];
+  for (const t of targets) {
+    html += `<div class="tgt">${esc(t)}</div>`;
+    for (const c of CATS) {
+      const items = entries.map((e, i) => ({ e, i })).filter(x => x.e.target === t && x.e.cat === c.id);
+      if (!items.length) continue;
+      html += `<div class="line"><div class="side" style="color:${c.color}">${c.title}</div><div class="chips">${items.map(({ e, i }) => {
+        const exists = !!state.entries[key(e.target, e.word)];
+        const sharp = e.hs ? e.hs === "sharp" : autoSharp(e.word);
+        return `<button class="chip${e.fav ? " fav" : ""}" data-pv="${i}" title="${exists ? "already in your book: saving updates it" : ""}">${e.star ? `<span class="star" style="color:${STAR_COLOR[e.star]}">★</span>` : ""}${esc(e.word)}<span style="color:var(--faint);font-size:.75rem"> ${effSyl(e, e.word)}s ${sharp ? "S" : "H"}${exists ? " ↻" : ""}</span></button>`;
+      }).join("")}</div></div>`;
+    }
+  }
+  if (check.length) html += `<div class="check"><b>Please check</b><ul>${check.map(c => `<li><b>${esc(c.heard)}</b>: ${esc(c.note)}</li>`).join("")}</ul><span class="hint">These were left out. Fix them in the transcript (or dictate them again) and sort again.</span></div>`;
+  html += `<div class="row" style="margin-top:14px"><button class="primary" id="savePreview"${entries.length ? "" : " disabled"}>Save ${entries.length} to my book</button><button class="ghost" id="discardPreview">Discard</button></div>`;
+  html += `<p class="hint">↻ = already in your book; saving updates it. 1s/2s = syllables, H/S = Hard/Sharp.</p></div>`;
+  box.innerHTML = html;
+}
+el("preview").addEventListener("click", ev => {
+  if (ev.target.closest("#discardPreview")) { preview = null; return renderPreview(); }
+  if (ev.target.closest("#savePreview")) return savePreview();
+  const c = ev.target.closest("[data-pv]");
+  if (c) openPreviewEditor(+c.dataset.pv);
+});
+// Changing a previewed entry reuses the sheet, on a temporary entry.
+function openPreviewEditor(i) {
+  const e = preview.entries[i];
+  const tmpKey = "__preview__" + i;
+  state.entries[tmpKey] = { ...e, seq: 0 };
+  editing = tmpKey;
+  const cur = current; current = e.target;
+  renderSheet();
+  const sh = el("sheet");
+  const done = ev => {
+    const b = ev.target.closest("[data-set]"); if (!b) return;
+    ev.stopImmediatePropagation();
+    const [what, val] = b.dataset.set.split(":");
+    const x = state.entries[tmpKey];
+    if (what === "cat") x.cat = val;
+    if (what === "star") x.star = x.star === +val ? 0 : +val;
+    if (what === "fav") x.fav = !x.fav;
+    if (what === "hs") x.hs = val;
+    if (what === "syl") x.syl = Math.max(1, effSyl(x, x.word) + +val);
+    if (what === "delete") preview.entries.splice(i, 1);
+    else { const { seq, ...keep } = x; preview.entries[i] = keep; }
+    if (what === "delete" || what === "close" || what === "open") {
+      delete state.entries[tmpKey]; editing = null; current = cur; sh.hidden = true;
+      sh.removeEventListener("click", done, true);
+      return renderPreview();
+    }
+    renderSheet(); renderPreview();
+  };
+  sh.addEventListener("click", done, true);
+}
+function savePreview() {
+  if (!isReady()) return toast("Still loading your book…");
+  const n = preview.entries.length;
+  const base = Date.now();
+  mutate(() => preview.entries.forEach((e, i) => {
+    const k = key(e.target, e.word);
+    state.entries[k] = { ...(state.entries[k] || {}), ...e, seq: base + i, date: today() };
+  }));
+  preview = null;
+  renderPreview();
+  el("transcript").value = "";
+  saveDraft();
+  toast(`Saved ${n} to your book`);
+}
+
+el("sortBtn").addEventListener("click", async () => {
+  const text = el("transcript").value.trim();
+  if (!text) return toast("Paste or dictate a transcript first");
+  if (!sample) return toast("AI sorting works on the Claude page (open Rhyme Book in Claude)");
+  sortCtl = new AbortController();
+  el("sortBtn").disabled = true; el("stopBtn").hidden = false;
+  renderPreview("Claude is reading your transcript… this can take up to a minute.");
+  const prompt = AI_INSTRUCTIONS + `\n\nDEFAULT TARGET (if the transcript names none): ${norm(el("defaultTarget").value) || "(none: ask in check)"}\n\nTRANSCRIPT:\n<<<\n${text}\n>>>`;
+  try {
+    const result = await sample.json(prompt, { signal: sortCtl.signal, modelTier: "default" });
+    preview = cleanResult(result);
+    renderPreview();
+  } catch (e) {
+    const code = e && e.code;
+    const msg = {
+      cancelled: "Stopped.",
+      not_granted: "Claude isn't allowed on this page. You can allow it in the page's Permissions menu.",
+      sampling_disabled: "Claude isn't available for this account here.",
+      rate_limited: "Too many requests right now, or your usage limit is reached. Try again a bit later.",
+      prompt_too_large: "That transcript is too long for one go. Split it into parts (for example one target word at a time).",
+      invalid_json: "Claude's answer couldn't be read. Tap Sort with AI to try again.",
+      refused: "Claude declined this transcript. Check it for anything unusual and try again.",
+    }[code] || "Something went wrong (" + (code || "error") + "). Tap Sort with AI to try again.";
+    renderPreview(msg);
+  } finally {
+    el("sortBtn").disabled = false; el("stopBtn").hidden = true; sortCtl = null;
+  }
+});
+el("stopBtn").addEventListener("click", () => sortCtl && sortCtl.abort());
+el("clearText").addEventListener("click", () => { el("transcript").value = ""; saveDraft(); });
+
+// Keep an unsent transcript in this browser, in case the page closes
+function saveDraft() { try { localStorage.setItem("rhymeBook.draft", JSON.stringify({ t: el("transcript").value, d: el("defaultTarget").value })); } catch (e) { /* only a convenience */ } }
+try { const d = JSON.parse(localStorage.getItem("rhymeBook.draft") || "null"); if (d) { el("transcript").value = d.t || ""; el("defaultTarget").value = d.d || ""; } } catch (e) { /* ignore */ }
+el("transcript").addEventListener("input", saveDraft);
+el("defaultTarget").addEventListener("input", saveDraft);
+
+// Dictation straight into the box (where the Claude page offers it; otherwise use the phone keyboard's mic)
+let dict = null;
+function setupDictation(d) {
+  dict = d;
+  el("micBtn").hidden = false;
+  d.onFinal(({ text }) => {
+    const box = el("transcript");
+    box.value = box.value ? box.value + text : text.replace(/^\s+/, "");
+    saveDraft();
+  });
+  d.onState(({ state: st }) => { el("micBtn").textContent = st === "idle" ? "🎤 Dictate" : "■ Stop dictating"; });
+}
+el("micBtn").addEventListener("click", () => {
+  if (!dict) return;
+  if (dict.active()) { dict.stop(); return; }
+  dict.start().catch(e => { if (e && e.code === "not_granted") el("micBtn").hidden = true; else if (e && e.code !== "stopped") toast("Dictation didn't start (" + (e && e.code) + ")"); });
+});
+
+// ---- Export / import ----
+async function offerFile(filename, text) {
+  const dl = window.claude && typeof window.claude.use === "function" ? await window.claude.use("downloads").catch(() => null) : null;
+  if (dl) {
+    try { await dl.save({ filename, data: text }); return true; }
+    catch (e) { toast(e && e.code === "declined" ? "Export cancelled" : "Export did not work here (" + ((e && e.code) || "error") + ")"); return false; }
+  }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type: filename.endsWith(".json") ? "application/json" : "text/plain" }));
+  a.download = filename;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  return true;
+}
+// Your book as plain text for an AI, in your dictionary format
+function aiText() {
+  const lines = [
+    "MY RHYME BOOK (my own rhymes only). Use ONLY these rhymes; never invent rhymes; if none fits, say so.",
+    "Categories: twin = identical rhyme; near = close; bend = works only when the pronunciation is bent; consonant = same consonants around a different vowel.",
+    "1s/2s = syllables. (h) = hard: no S, Z, SH, CH, J sounds. (s) = sharp: has one. ★1 = use first, ★2 = backup, ★3 = last resort. Words in *asterisks* are favourites.",
+    "Rhymes work both ways: if place is listed under face, face rhymes with place.",
+    "",
+  ];
+  const targets = [...new Set(allEntries().map(e => e.target))].sort((a, b) => a.localeCompare(b));
+  for (const t of targets) {
+    lines.push(t.toUpperCase());
+    for (const c of CATS) {
+      const items = allEntries().filter(e => e.target === t && e.cat === c.id);
+      if (!items.length) continue;
+      lines.push(c.id + ":");
+      const sylls = [...new Set(items.map(e => effSyl(e, e.word)))].sort((a, b) => a - b);
+      for (const n of sylls) for (const sharp of [false, true]) {
+        const row = items.filter(e => effSyl(e, e.word) === n && effSharp(e, e.word) === sharp).sort((a, b) => ((a.star || 9) - (b.star || 9)) || (a.seq || 0) - (b.seq || 0));
+        if (!row.length) continue;
+        const byStar = s => row.filter(e => (e.star || 0) === s).map(e => (e.fav ? "*" + e.word + "*" : e.word)).join(", ");
+        const parts = [1, 2, 3, 0].map(s => [s, byStar(s)]).filter(([, txt]) => txt).map(([s, txt]) => (s ? "★" + s + " " : "") + txt);
+        lines.push(`  ${n}s (${sharp ? "s" : "h"}): ${parts.join(" / ")}`);
+      }
+    }
+    lines.push("");
+  }
+  return lines.join("\n");
+}
+el("exportAi").addEventListener("click", () => offerFile("rhyme-book-for-ai.txt", aiText()));
+el("copyAi").addEventListener("click", async () => {
+  try { await navigator.clipboard.writeText(aiText()); toast("Copied. Paste it into a Claude chat or Project"); }
+  catch (e) { offerFile("rhyme-book-for-ai.txt", aiText()); }
+});
+el("exportBackup").addEventListener("click", async () => {
+  const out = { format: "rhyme-book", version: 1, exported: new Date().toISOString(),
+    entries: allEntries().map(e => ({ target: e.target, word: e.word, category: e.cat, star: e.star || null, hard_sharp: e.hs, favorite: !!e.fav, syllables: e.syl, date: e.date })) };
+  if (await offerFile("rhyme-book.json", JSON.stringify(out, null, 2))) {
+    const before = clone(state); state.lastExport = out.exported; commit(before);
+    toast(`Exported ${out.entries.length} entries`);
+  }
+});
+el("importBackup").addEventListener("click", () => el("importFile").click());
+el("importFile").addEventListener("change", ev => {
+  const f = ev.target.files[0]; ev.target.value = "";
+  if (!f) return;
+  const r = new FileReader();
+  r.onload = () => {
+    let d; try { d = JSON.parse(r.result); } catch (e) { return toast("That file could not be read"); }
+    if (!d || d.format !== "rhyme-book") return toast("That is not a Rhyme Book backup");
+    const base = Date.now();
+    mutate(() => (d.entries || []).forEach((x, i) => {
+      const t = norm(x.target), w = norm(x.word); if (!t || !w) return;
+      state.entries[key(t, w)] = { target: t, word: w, cat: x.category || "twin", star: x.star || 0, hs: x.hard_sharp || null, fav: !!x.favorite, syl: x.syllables || null, seq: base + i, date: x.date || today() };
+    }));
+    toast(`Imported ${(d.entries || []).length} entries (added to your book)`);
+  };
+  r.readAsText(f);
+});
+el("undoBtn").addEventListener("click", () => {
+  if (!history.length) return toast("Nothing to undo");
+  const before = clone(state);
+  state = history.pop();
+  commit(before);
+  render();
+  toast("Undone");
+});
+
+let toastTimer;
+function toast(m) { const t = el("toast"); t.textContent = m; t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 2800); }
+
+// ---- Start ----
+render();
+if (window.claude && typeof window.claude.use === "function") {
+  window.claude.use("db").then(db => (db ? startClaude(db) : startLocal()), () => startLocal());
+  window.claude.use("sample").then(s => { sample = s; if (!s) el("addHint").textContent = "AI sorting isn't available in this view."; }, () => {});
+  window.claude.use("dictation").then(d => { if (d) setupDictation(d); }, () => {});
+} else {
+  startLocal();
+  el("addHint").textContent = "This is the offline copy: AI sorting works on the Claude page. You can still browse and export your book here.";
+}
+</script>
+</body>
+</html>

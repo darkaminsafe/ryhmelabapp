@@ -5,6 +5,8 @@ Downloads the two word lists (if not already downloaded), keeps the common
 one-syllable words, applies rules.py, and writes:
     rhyme-lab.html         the page you open on a computer (made from page-template.html)
     rhyme-lab-claude.html  the same page, shaped for publishing as a private Claude page
+    rhyme-book.html        Rhyme Book: only your dictated words (made from book-template.html)
+    rhyme-book-claude.html the same, shaped for publishing as a private Claude page
     word-list.txt          every word kept, with its labels
     test-results.txt       rhymes for the test words
     syllable-families.txt  all ending-sound families, biggest first
@@ -312,6 +314,29 @@ def write_page(words):
         f.write(title + "\n" + style + "\n" + body)
 
 
+def write_book(page_words):
+    """The Rhyme Book page: same word data and rules code as Rhyme Lab, its own template."""
+    data = {
+        "built": datetime.date.today().isoformat(),
+        "settings": page_settings(),
+        "words": [[w["label"], w["word"], " ".join(w["raw"]), w["rank"]] for w in page_words],
+    }
+    with open(os.path.join(HERE, "page-template.html"), encoding="utf-8") as f:
+        lab = f.read()
+    rules_block = "// RULES-START" + lab.split("// RULES-START")[1].split("// RULES-END")[0] + "// RULES-END"
+    with open(os.path.join(HERE, "book-template.html"), encoding="utf-8") as f:
+        page = f.read()
+    page = page.replace("/*__RULES_BLOCK__*/", rules_block)
+    page = page.replace("__RHYME_LAB_DATA__", json.dumps(data, separators=(",", ":")))
+    with open(os.path.join(HERE, "rhyme-book.html"), "w", encoding="utf-8") as f:
+        f.write(page)
+    title = page[page.index("<title>"):page.index("</title>") + len("</title>")]
+    style = page[page.index("<style>"):page.index("</style>") + len("</style>")]
+    body = page[page.index("<body>") + len("<body>"):page.rindex("</body>")]
+    with open(os.path.join(HERE, "rhyme-book-claude.html"), "w", encoding="utf-8") as f:
+        f.write(title + "\n" + style + "\n" + body)
+
+
 CODE_LETTER = {"twin": "T", "near": "N", "bendc": "B", "close": "C", "consm": "M", None: "-"}
 
 
@@ -373,12 +398,13 @@ def main():
     write_test_results(common, page_words)
     write_families(words)
     write_page(page_words)
+    write_book(page_words)
     print("Kept %d entries (%d words) for the text files." % (len(words), len({w['word'] for w in words})))
     print("The page holds %d entries (%d words)." % (len(page_words), len({w['word'] for w in page_words})))
     print("Symmetry check:", "OK" if problems == 0 else "%d PROBLEMS" % problems)
     check = cross_check(rows, common)
     print("Page rules vs rules.py:", check)
-    print("Wrote rhyme-lab.html, rhyme-lab-claude.html, word-list.txt, test-results.txt, syllable-families.txt")
+    print("Wrote rhyme-lab.html, rhyme-lab-claude.html, rhyme-book.html, rhyme-book-claude.html, word-list.txt, test-results.txt, syllable-families.txt")
     if "PROBLEMS" in check:
         sys.exit("STOPPED: the page and rules.py disagree. Do not use this rhyme-lab.html.")
 

@@ -88,6 +88,14 @@ textarea { min-height: 220px; resize: vertical; line-height: 1.5; }
 .chip.fav { font-weight: 700; border-color: var(--warn); }
 .chip.back { border-style: dashed; border-color: var(--line); }
 .chip .star { font-size: .95rem; }
+.chip.auto { background: transparent; border-style: dashed; border-color: #4a5070; }
+.chip.prop { background: transparent; border-style: dotted; border-color: var(--line); }
+.chip.prop.sel { border-style: solid; border-color: var(--accent); background: #2f3858; }
+.chip .tag { font-size: .72rem; margin-left: 2px; }
+.tosort { border: 1px solid var(--accent); border-radius: 12px; padding: 10px 12px; margin: 8px 0 6px; }
+.tosort h2 .small { margin-left: auto; padding: 3px 10px; font-size: .82rem; }
+.sortbar { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.sortbar .act { min-height: 38px; padding: 6px 10px; }
 .empty { color: var(--faint); padding: 14px 0; }
 
 /* Add */
@@ -370,54 +378,125 @@ function targetsIndex() {
   // every word that is a target, or appears as a rhyme, can be opened (both directions)
   const idx = {};
   for (const e of allEntries()) {
+    if (e.cat === "no") continue;
     idx[e.target] = (idx[e.target] || 0) + 1;
     idx[e.word] = (idx[e.word] || 0) + 1;
   }
   return idx;
 }
-// rhymes for a word: its own entries, plus entries where it was dictated as a rhyme (shown both ways)
-function rhymesFor(w) {
-  const out = new Map();
-  for (const [k, e] of Object.entries(state.entries)) {
-    if (e.target === w) out.set(e.word, { k, e, other: e.word, back: false });
+// ---- Families, neighbours, strangers ----
+// Every saved entry "T: X = twin / near / bend" puts X in T's group (and T in X's group) at a
+// distance: twin 0 (family), near 1 (neighbour), bend 2 (stranger). Two words in the same group
+// relate by the GAP between their distances: 0 = Twin, 1 = Near, 2 = Bend.
+//  - If one of the two is family (or the target itself), the result is AUTOMATIC.
+//  - Otherwise (neighbour/neighbour, neighbour/stranger, stranger/stranger) it is a PROPOSAL
+//    in "To sort"; stranger/stranger proposals come from the sound rules.
+// Your own entries always win; among automatic results the closer one wins (Twin > Near > Bend).
+const POS = { twin: 0, near: 1, bend: 2 };
+const GAP_CAT = ["twin", "near", "bend"];
+const rank = c => (c ? { twin: 0, near: 1, bend: 2, consonant: 3 }[c] : 9);
+function groupsIndex() {
+  const groups = {};
+  const add = (g, word, pos, star, e) => (groups[g] = groups[g] || []).push({ word, pos, star, e });
+  for (const e of Object.values(state.entries)) {
+    if (!(e.cat in POS)) continue;
+    add(e.target, e.word, POS[e.cat], e.star || 0, e);
+    add(e.word, e.target, POS[e.cat], 0, e);       // the same link seen from the other side
   }
-  for (const [k, e] of Object.entries(state.entries)) {
-    if (e.word === w && !out.has(e.target)) out.set(e.target, { k, e, other: e.target, back: true });
-  }
-  return [...out.values()];
+  return groups;
 }
+// Labels you said for a word anywhere (syllables, Hard/Sharp) also describe it elsewhere
+function spokenFacts() {
+  const f = {};
+  for (const e of Object.values(state.entries)) {
+    const x = f[e.word] = f[e.word] || {};
+    if (e.syl && !x.syl) x.syl = e.syl;
+    if (e.hs && !x.hs) x.hs = e.hs;
+  }
+  return f;
+}
+function soundProposal(a, b) {
+  const sa = soundsOf(a), sb = soundsOf(b);
+  if (!sa || !sb) return null;
+  const [code] = R.classify(R.parse(sa), R.parse(sb));
+  return { twin: "twin", near: "near", close: "near", bendc: "bend", consm: "consonant" }[code] || null;
+}
+function relationsFor(w) {
+  const direct = new Map();
+  for (const [k, e] of Object.entries(state.entries)) if (e.target === w) direct.set(e.word, { k, e, other: e.word, back: false, cat: e.cat });
+  for (const [k, e] of Object.entries(state.entries)) if (e.word === w && !direct.has(e.target)) direct.set(e.target, { k, e, other: e.target, back: true, cat: e.cat });
+  const groups = groupsIndex();
+  const auto = new Map(), prop = new Map();
+  const keep = (map, item) => { const old = map.get(item.other); if (!old || rank(item.cat) < rank(old.cat)) map.set(item.other, item); };
+  // every group w belongs to: the groups of the words it is directly linked with
+  for (const t of new Set([...direct.values()].filter(d => d.cat in POS).map(d => d.other))) {
+    const g = groups[t] || [];
+    const me = g.find(m => m.word === w);
+    if (!me) continue;
+    for (const m of g) {
+      if (m.word === w || direct.has(m.word)) continue;
+      const gap = Math.abs(me.pos - m.pos);
+      const item = { other: m.word, via: t, star: m.star, auto: true };
+      if (Math.min(me.pos, m.pos) === 0) keep(auto, { ...item, cat: GAP_CAT[gap] });
+      else if (me.pos === 2 && m.pos === 2) keep(prop, { ...item, auto: false, cat: soundProposal(w, m.word) });
+      else keep(prop, { ...item, auto: false, cat: GAP_CAT[gap] });
+    }
+  }
+  for (const o of auto.keys()) prop.delete(o);
+  return { direct: [...direct.values()].filter(d => d.cat in POS || d.cat === "consonant"), auto: [...auto.values()], prop: [...prop.values()] };
+}
+
 const effSharp = (e, text) => (e.hs ? e.hs === "sharp" : autoSharp(text));
 const effSyl = (e, text) => e.syl || autoSyllables(text);
-// For a rhyme shown the other way round, your labels for syllables / Hard-Sharp describe the
-// original word, so the shown word gets its own values from the sounds.
-const rSyl = r => (r.back ? autoSyllables(r.other) : effSyl(r.e, r.other));
-const rSharp = r => (r.back ? autoSharp(r.other) : effSharp(r.e, r.other));
+let FACTS = {};
+const factSyl = w => (FACTS[w] && FACTS[w].syl) || autoSyllables(w);
+const factSharp = w => (FACTS[w] && FACTS[w].hs ? FACTS[w].hs === "sharp" : autoSharp(w));
+// A shown word's syllables and Hard/Sharp: your label on this entry, else what you said about it elsewhere, else its sounds
+const rSyl = r => (r.e && !r.back ? effSyl(r.e, r.other) : factSyl(r.other));
+const rSharp = r => (r.e && !r.back ? effSharp(r.e, r.other) : factSharp(r.other));
+const rStar = r => (r.e ? (r.back ? 0 : r.e.star || 0) : r.star || 0);
 
 function chipHtml(r) {
-  const st = r.e.star ? `<span class="star" style="color:${STAR_COLOR[r.e.star]}">★</span>` : "";
-  return `<button class="chip${r.e.fav ? " fav" : ""}${r.back ? " back" : ""}" data-k="${esc(r.k)}" title="${r.back ? "you dictated this under " + esc(r.e.target) : ""}">${st}${esc(r.other)}</button>`;
+  const st = rStar(r) ? `<span class="star" style="color:${STAR_COLOR[rStar(r)]}">★</span>` : "";
+  if (!r.e) return `<button class="chip auto" data-auto="${esc(r.other)}" title="automatic, via ${esc(r.via)}">${st}${esc(r.other)}</button>`;
+  return `<button class="chip${r.e.fav && !r.back ? " fav" : ""}${r.back ? " back" : ""}" data-k="${esc(r.k)}" title="${r.back ? "you dictated this under " + esc(r.e.target) : ""}">${st}${esc(r.other)}</button>`;
 }
+let sortSel = new Set(), selFor = null;
 function renderWord(w) {
-  const rs = rhymesFor(w);
+  FACTS = spokenFacts();
+  if (selFor !== w) { sortSel = new Set(); selFor = w; }
+  const { direct, auto, prop } = relationsFor(w);
   const s = soundsOf(w);
   let html = `<div class="head"><h1>${esc(w)}</h1>${s ? `<span class="mono">${esc(s.replace(/[012]/g, ""))}</span>` : ""}<button class="ghost" id="backToList">All words</button></div>`;
-  if (!rs.length) return html + `<p class="empty">Nothing in your book for "${esc(w)}" yet. Add a transcript with "target word: ${esc(w)}".</p>`;
+  if (!direct.length && !auto.length && !prop.length) return html + `<p class="empty">Nothing in your book for "${esc(w)}" yet. Add a transcript with "target word: ${esc(w)}".</p>`;
+  if (prop.length) {
+    const order = prop.slice().sort((a, b) => rank(a.cat) - rank(b.cat) || a.other.localeCompare(b.other));
+    const color = c => (CATS.find(k => k.id === c) || { color: "var(--faint)" }).color;
+    html += `<section class="cat tosort"><h2>To sort <span class="count">${prop.length} proposals</span><button class="ghost small" data-sortall>${sortSel.size === prop.length ? "Clear selection" : "Select all"}</button></h2>
+      <div class="chips">${order.map(p => `<button class="chip prop${sortSel.has(p.other) ? " sel" : ""}" data-prop="${esc(p.other)}" title="via ${esc(p.via)}">${esc(p.other)}<span class="tag" style="color:${color(p.cat)}">→${p.cat ? catTitle(p.cat) : "?"}</span></button>`).join("")}</div>
+      <div class="sortbar"${sortSel.size ? "" : " hidden"}>
+        <button class="primary" data-sortdo="accept">Confirm proposals (${sortSel.size})</button>
+        ${CATS.map(c => `<button class="act" data-sortdo="${c.id}" style="color:${c.color}">${c.title}</button>`).join("")}
+        <button class="act" data-sortdo="no" style="color:#ff8c8c">✕ Not a rhyme</button>
+      </div>
+      <p class="hint">Proposals from your own lists (via another word). Select, then confirm or choose a category. Confirmed words become rhymes in your book.</p></section>`;
+  }
   for (const c of CATS) {
-    const items = rs.filter(r => r.e.cat === c.id);
+    const items = [...direct.filter(r => r.cat === c.id), ...auto.filter(r => r.cat === c.id)];
     if (!items.length) continue;
     html += `<section class="cat"><h2><span class="dot" style="background:${c.color}"></span>${c.title} <span class="count">${items.length}</span></h2>`;
     const sylls = [...new Set(items.map(rSyl))].sort((a, b) => a - b);
     for (const n of sylls) {
       for (const sharp of [false, true]) {
         const line = items.filter(r => rSyl(r) === n && rSharp(r) === sharp)
-          .sort((a, b) => ((a.e.star || 9) - (b.e.star || 9)) || ((b.e.fav ? 1 : 0) - (a.e.fav ? 1 : 0)) || (a.e.seq || 0) - (b.e.seq || 0));
+          .sort((a, b) => ((rStar(a) || 9) - (rStar(b) || 9)) || ((a.e ? 0 : 1) - (b.e ? 0 : 1)) || ((a.e && a.e.seq) || 0) - ((b.e && b.e.seq) || 0) || a.other.localeCompare(b.other));
         if (!line.length) continue;
         html += `<div class="line"><div class="side">${n}s ${sharp ? "sharp" : "hard"}</div><div class="chips">${line.map(chipHtml).join("")}</div></div>`;
       }
     }
     html += `</section>`;
   }
-  return html;
+  return html + `<p class="hint">Dashed = automatic (from another word's list; tap to see which). Solid = in your book.</p>`;
 }
 function renderList(filter) {
   const idx = targetsIndex();
@@ -443,6 +522,20 @@ function render() {
 // ---- Editor sheet: change one entry ----
 function renderSheet() {
   const sh = el("sheet");
+  if (deciding) {
+    const r = deciding;
+    sh.innerHTML = `<div class="sheet-inner">
+      <div class="sheet-title"><b>${esc(r.other)}</b><span>${esc(catTitle(r.cat))} for ${esc(current)}, automatic via <b>${esc(r.via)}</b></span></div>
+      <div class="btns">${CATS.map(c => `<button class="act" data-dec="${c.id}" style="color:${c.color}" aria-pressed="${r.cat === c.id}">${c.title}</button>`).join("")}</div>
+      <div class="row">
+        <button class="ghost" data-dec="no" style="color:#ff8c8c">✕ Not a rhyme</button>
+        <button class="ghost" data-dec="open">Open "${esc(r.other)}"</button>
+        <button class="primary" data-dec="close" style="margin-left:auto">Done</button>
+      </div>
+      <p class="hint">Choosing a category saves it in your book for ${esc(current)} (it then wins over the automatic one).</p></div>`;
+    sh.hidden = false;
+    return;
+  }
   const e = editing && state.entries[editing];
   if (!e) { sh.hidden = true; return; }
   const other = e.target === current ? e.word : e.target;
@@ -467,6 +560,15 @@ function renderSheet() {
   sh.hidden = false;
 }
 el("sheet").addEventListener("click", ev => {
+  const dec = ev.target.closest("[data-dec]");
+  if (dec && deciding) {
+    const v = dec.dataset.dec, r = deciding;
+    deciding = null;
+    if (v === "close") return renderSheet();
+    if (v === "open") { current = r.other; return render(); }
+    mutate(() => addDirect([r.other], v));
+    return toast(v === "no" ? `"${r.other}" marked not a rhyme` : `"${r.other}" saved as ${catTitle(v)}`);
+  }
   const b = ev.target.closest("[data-set]"); if (!b) return;
   const [what, val] = b.dataset.set.split(":");
   const k = editing, e = state.entries[k];
@@ -485,12 +587,48 @@ el("sheet").addEventListener("click", ev => {
   });
 });
 
+// Save a rhyme for the word on screen (from a proposal or an automatic one)
+function addDirect(list, cat) {
+  const base = Date.now();
+  list.forEach((other, i) => {
+    const k = key(current, other);
+    state.entries[k] = { target: current, word: other, cat, star: 0, hs: null, fav: false, syl: null, seq: base + i, date: today() };
+  });
+}
+let deciding = null;   // { other, cat, via } for an automatic word in the sheet
 el("bookView").addEventListener("click", ev => {
   const o = ev.target.closest("[data-open]");
   if (o) { current = o.dataset.open; window.scrollTo(0, 0); return render(); }
-  if (ev.target.closest("#backToList")) { current = null; editing = null; return render(); }
+  if (ev.target.closest("#backToList")) { current = null; editing = null; deciding = null; return render(); }
   const c = ev.target.closest(".chip[data-k]");
-  if (c) { editing = c.dataset.k; renderSheet(); }
+  if (c) { deciding = null; editing = c.dataset.k; return renderSheet(); }
+  const a = ev.target.closest(".chip[data-auto]");
+  if (a) { const r = relationsFor(current).auto.find(x => x.other === a.dataset.auto); editing = null; deciding = r || null; return renderSheet(); }
+  const p = ev.target.closest(".chip[data-prop]");
+  if (p) { const w = p.dataset.prop; if (sortSel.has(w)) sortSel.delete(w); else sortSel.add(w); return render(); }
+  if (ev.target.closest("[data-sortall]")) {
+    const all = relationsFor(current).prop.map(x => x.other);
+    sortSel = sortSel.size === all.length ? new Set() : new Set(all);
+    return render();
+  }
+  const d = ev.target.closest("[data-sortdo]");
+  if (d && sortSel.size) {
+    if (!isReady()) return toast("Still loading your book…");
+    const how = d.dataset.sortdo, props = relationsFor(current).prop;
+    const chosen = props.filter(x => sortSel.has(x.other));
+    if (how === "accept") {
+      const ok = chosen.filter(x => x.cat);
+      if (!ok.length) return toast("These have no proposal: choose a category");
+      mutate(() => ok.forEach(x => addDirect([x.other], x.cat)));
+      ok.forEach(x => sortSel.delete(x.other));
+      render();
+      return toast(`Confirmed ${ok.length}${chosen.length > ok.length ? ` (${chosen.length - ok.length} without a proposal are still selected)` : ""}`);
+    }
+    mutate(() => addDirect(chosen.map(x => x.other), how));
+    sortSel = new Set();
+    render();
+    return toast(how === "no" ? `${chosen.length} marked "not a rhyme"` : `${chosen.length} saved as ${catTitle(how)}`);
+  }
 });
 el("find").addEventListener("input", () => {
   const f = norm(el("find").value);
@@ -680,11 +818,14 @@ function aiText() {
     "Categories: twin = identical rhyme; near = close; bend = works only when the pronunciation is bent; consonant = same consonants around a different vowel.",
     "1s/2s = syllables. (h) = hard: no S, Z, SH, CH, J sounds. (s) = sharp: has one. ★1 = use first, ★2 = backup, ★3 = last resort. Words in *asterisks* are favourites.",
     "Rhymes work both ways: if place is listed under face, face rhymes with place.",
+    "Rhymes spread within a list: all Twins of a word are Twins of each other; that word's Near words are Near to all of them, and its Bend words are Bend to all of them.",
+    "Never use pairs listed under 'not a rhyme'.",
     "",
   ];
   const targets = [...new Set(allEntries().map(e => e.target))].sort((a, b) => a.localeCompare(b));
   for (const t of targets) {
     lines.push(t.toUpperCase());
+    const nots = allEntries().filter(e => e.target === t && e.cat === "no").map(e => e.word);
     for (const c of CATS) {
       const items = allEntries().filter(e => e.target === t && e.cat === c.id);
       if (!items.length) continue;
@@ -698,6 +839,7 @@ function aiText() {
         lines.push(`  ${n}s (${sharp ? "s" : "h"}): ${parts.join(" / ")}`);
       }
     }
+    if (nots.length) lines.push("not a rhyme: " + nots.join(", "));
     lines.push("");
   }
   return lines.join("\n");

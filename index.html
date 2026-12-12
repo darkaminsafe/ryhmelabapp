@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="claude:search" content="A simple audio recorder and sound library. Record or import audio clips, name them, add lyrics and a timestamp, save them in the browser and play them back. Similar to a voice memo app.">
 <title>Rhyme Lab – Sound recorder</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap" rel="stylesheet">
@@ -53,8 +54,8 @@ li .row button{min-height:40px;padding:0 14px;font-size:14px}
     <div class="row">
       <button class="primary" id="recBtn"><span class="dot"></span><span id="recLabel">Record</span></button>
       <span id="timer">0:00</span>
-      <label class="btn" for="file">Import file</label>
-      <input type="file" id="file" accept="audio/*" hidden>
+      <label class="btn" for="file">Import files</label>
+      <input type="file" id="file" accept="audio/*,.m4a,.mp3,.wav,.aac,.ogg,.opus,.webm" multiple hidden>
     </div>
     <audio id="preview" controls hidden></audio>
     <div class="fields">
@@ -160,7 +161,20 @@ function reset(){
 function say(t){ $('msg').textContent = t; }
 
 $('recBtn').onclick = () => rec && rec.state === 'recording' ? stop() : start();
-$('file').onchange = e => { const f = e.target.files[0]; if (f) { $('name').value = f.name.replace(/\.[^.]+$/, ''); setBlob(f); } e.target.value = ''; };
+$('file').onchange = async e => {
+  const files = [...e.target.files]; e.target.value = '';
+  if (files.length === 1) { $('name').value = files[0].name.replace(/\.[^.]+$/, ''); return setBlob(files[0]); }
+  let n = 0;
+  for (const f of files) {
+    say(`Importing ${++n} of ${files.length}…`);
+    // Store as a plain Blob so it doesn't depend on the original file staying on disk.
+    const audio = new Blob([await f.arrayBuffer()], {type: f.type || 'audio/mpeg'});
+    try { await putSound({ id: crypto.randomUUID(), name: f.name.replace(/\.[^.]+$/, ''), timestamp: '', lyrics: '',
+      created: f.lastModified || Date.now(), type: audio.type, audio }); }
+    catch (err) { return say('Could not save ' + f.name + ': ' + err.message); }
+  }
+  say(`Imported ${files.length} sounds.`); render();
+};
 $('discardBtn').onclick = () => { reset(); say('Discarded.'); };
 $('saveBtn').onclick = async () => {
   if (!blob) return;

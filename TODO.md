@@ -6,6 +6,12 @@ Ideas saved for later. Nothing here is built yet.
   two-word combinations that rhyme (for example "we shall" for evil, "lemon" + "tea" for remedy).
   Related: the phrase builder idea in Rhyme Lab (words that rhyme with the first part of a word, plus
   words that rhyme with the rest).
+  - Rule agreed: a combo matches when its words carry the target's VOWEL pattern, consonants don't
+    matter. Example target gravy = EI . I: save me, stay free, pain street, pray theme.
+  - Built from words already in Rhyme Book (your own vocabulary only).
+  - Options: (1) combo builder in the app, sound only, instant; (2) plus an AI "makes sense" filter
+    that keeps natural, singable combos and never adds words; (3) meanwhile, ask in a Claude Code chat
+    ("make combos for gravy from my book") to find out what works before building 1 and 2.
 - **Chat inside Rhyme Book.** After "Sort with AI", a chat box where Claude asks about unclear words and
   the preview updates as you answer (option 3 from the workflow discussion).
 - **"Your ear" score in Rhyme Lab.** Count your answers per kind of rhyme so suggestions you usually
